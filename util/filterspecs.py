@@ -17,14 +17,14 @@
 
 from html import escape
 from operator import itemgetter
+from urllib.parse import urlencode
 
 from django.db.models.query import QuerySet
 from django.utils.safestring import mark_safe
 
 
 def get_query_string(qs):
-    new_qs = [f'{k}={v}' for k, v in list(qs.items())]
-    return '?' + '&amp;'.join(new_qs).replace(' ', '%20')
+    return '?' + escape(urlencode(qs))
 
 
 class Filter:
@@ -81,18 +81,7 @@ class FilterBar:
     def __init__(self, request, filter_list):
         self.request = request
         self.filter_list = filter_list
-        raw_qs = request.META.get('QUERY_STRING', '')
-        qs = {}
-        if raw_qs:
-            for i in raw_qs.replace('?', '').split('&'):
-                if i:
-                    k, v = i.split('=')
-                    if k != 'page':
-                        qs[k] = v
-        for f in self.filter_list:
-            if f.name in self.request.GET:
-                qs[f.name] = self.request.GET[f.name]
-        self.qs = qs
+        self.qs = {k: v for k, v in request.GET.items() if k != 'page'}
 
     def output(self):
         output = ''
