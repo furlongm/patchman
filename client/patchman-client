@@ -285,6 +285,10 @@ get_enabled_modules() {
                 x="${x}${line}\n"
             fi
         done < <(echo "${modules_info}")
+        # $(...) strips the trailing blank line, so parse the last block here
+        if [ -n "${x}" ] ; then
+            echo -e "${x}" | grep -q -E "^Stream.*\[e\]" && parse_module "${x}"
+        fi
     done
 
     if ${debug} ; then
@@ -463,8 +467,44 @@ get_host_data() {
     fi
 }
 
+yum_is_dnf5() {
+    yum --version 2>/dev/null | head -n 1 | grep -q '^dnf5'
+}
+
+get_yum_repolist() {
+    # dnf5 has no repolist --verbose, so rewrite repo info in that format
+    if yum_is_dnf5 ; then
+        yum repo info --enabled 2>/dev/null | sed -E \
+            -e 's/ \([0-9]+ more\)$//' \
+            -e 's/^Repo ID +: /Repo-id      : /' \
+            -e 's/^Name +: /Repo-name    : /' \
+            -e 's/^ +Metalink +: /Repo-metalink : /' \
+            -e 's/^ +Mirrorlist +: /Repo-mirrors : /' \
+            -e '/^ +Base URL +: /{s/^ +Base URL +: //; s/ +/,\n             : /g; s/^/Repo-baseurl : /}'
+    else
+        yum repolist enabled --verbose 2>/dev/null
+    fi
+}
+
+get_dnf5_updates() {
+    # dnf5 list output differs from dnf4, and list has no --security option
+    local qf='%{name}.%{arch} %{evr} %{repoid}\n'
+    yum -q -C repoquery --upgrades --latest-limit=1 --security \
+        --repo="${1}" --queryformat "${qf}" 2>/dev/null >> "${tmpfile_sec}"
+    yum -q -C repoquery --upgrades --latest-limit=1 \
+        --repo="${1}" --queryformat "${qf}" 2>/dev/null >> "${tmpfile_bug}"
+    if [ -n "${CPE_NAME}" ] ; then
+        sed -i -e "s#${1}#${CPE_NAME}-${1}#g" "${tmpfile_sec}"
+        sed -i -e "s#${1}#${CPE_NAME}-${1}#g" "${tmpfile_bug}"
+    fi
+}
+
 get_yum_updates() {
     yum -q makecache 2>/dev/null
+    if yum_is_dnf5 ; then
+        get_dnf5_updates "${1}"
+        return
+    fi
     let yum_major_version=$(yum --version | head -n 1 | cut -d "." -f 1)
     if [ ${yum_major_version} -gt 3 ] ; then
         yum -q -C --security list updates --disablerepo="*" --enablerepo="${1}" 2>&1 \
@@ -545,7 +585,7 @@ get_repos() {
             priorities=$(sed -n -e "/^name/h; /priority *=/{ G; s/\n/ /; s/ity *= *\(.*\)/ity=\1/ ; s/\$releasever/${releasever}/ ; s/name *= *\(.*\)/'\1 ${host_arch}'/ ; p }" /etc/yum.repos.d/*.repo)
         fi
         # replace this with a dedicated awk or simple python script?
-        yum_repolist=$(yum repolist enabled --verbose 2>/dev/null | sed -e "s/:\? *([0-9]\+ more)$//g" -e "s/ ([0-9]\+$//g" -e "s/:\? more)$//g" -e "s/'//g" -e "s/%/%%/g")
+        yum_repolist=$(get_yum_repolist | sed -e "s/:\? *([0-9]\+ more)$//g" -e "s/ ([0-9]\+$//g" -e "s/:\? more)$//g" -e "s/'//g" -e "s/%/%%/g")
         for i in $(echo "${yum_repolist}" | awk 'BEGIN{n=0} { if ($1=="Repo-id") {if(n>0){print ""} n++; url=0; printf "'"'"'"; for (i=3; i<NF; i++) printf $i " "; printf $NF"'"'"' "} if ($1=="Repo-name") {printf "'"'"'"; for (i=3; i<NF; i++) printf $i " "; printf $NF"'" ${host_arch}'"' "} if ($1=="Repo-mirrors" || $1=="Repo-metalink") {printf "'"'"'"; for (i=3; i<NF; i++) printf $i " "; printf $NF"'"'"' "} if ($1=="Repo-baseurl" || $1=="Repo-baseurl:") { url=1; comma=match($NF,","); if (comma) out=substr($NF,1,comma-1); else out=$NF; printf "'"'"'"out"'"'"' "; } else { if (url==1) { if ($1==":") { comma=match($NF,","); if (comma) out=substr($NF,1,comma-1); else out=$NF; printf "'"'"'"out"'"'"' "; } else {url=0} } } } END{if(n>0) print ""}' | sed -e "s/\/'/'/g" | sed -e "s/ ' /' /") ; do
             full_id=$(echo ${i} | cut -d \' -f 2)
             id=$(echo ${i} | cut -d \' -f 2 | cut -d \/ -f 1)
@@ -582,24 +622,41 @@ get_repos() {
         fi
         osname=$(echo ${os} | cut -d " " -f 1)
         shortversion=${VERSION_ID}
-        repo_string="'deb\' \'${osname} ${shortversion} ${host_arch} repo at"
-        repos=$(apt-cache policy | grep -v Translation | grep -E "^ *[0-9]{1,5}" | grep -E " mirror\+file|http(s)?:" | sed -e "s/^ *//g" -e "s/ *$//g" | cut -d " " -f 1,2,3,4)
-        non_mirror_repos=$(echo "${repos}" | grep -Ev "mirror\+file")
-        dist_repos=$(echo "${non_mirror_repos}" | grep -v -e "Packages$")
-        nondist_repos=$(echo "${non_mirror_repos}" | grep -e "Packages$")
-        mirror_repos=$(echo "${repos}" | grep -E "mirror\+file")
-        for mirror_repo in ${mirror_repos} ; do
-            mirror_file=$(echo "${mirror_repo}" | sed -e "s/.* mirror+file://g" | cut -d " " -f 1)
-            if [ -f "${mirror_file}" ] ; then
-                for url in $(cat ${mirror_file}) ; do
-                    url=${url%/}
-                    dist_repo=$(echo "${mirror_repo}" | sed -e "s#mirror+file:${mirror_file}#${url}#g")
-                    dist_repos="${dist_repos}"$'\n'"${dist_repo}"
-                done
+        repo_string="${osname} ${shortversion} ${host_arch} repo at"
+        apt-cache policy | grep -v Translation | grep -E "^ *-?[0-9]{1,5} +(mirror\+file:|https?:)" | \
+        while IFS=${FULL_IFS} read -r priority base_url dist apt_arch _ ; do
+            # apt never installs from repos pinned below 0
+            if [ -z "${apt_arch}" ] || [[ ${priority} == -* ]] ; then
+                continue
+            fi
+            if [[ ${base_url} == mirror+file:* ]] ; then
+                mirror_file=${base_url#mirror+file:}
+                if [ ! -f "${mirror_file}" ] ; then
+                    continue
+                fi
+                # first field only: skips comments and drops tab-separated metadata
+                base_urls=$(awk '$1 ~ /^https?:\/\// {print $1}' "${mirror_file}")
+            else
+                base_urls=${base_url}
+            fi
+            repo_urls=''
+            first_url=''
+            for url in ${base_urls} ; do
+                url=$(echo "${url}" | sed -e 's#/*$##')
+                if [ "${apt_arch}" == "Packages" ] ; then
+                    url="${url}/${dist}"
+                else
+                    url="${url}/dists/${dist}/binary-${apt_arch}"
+                fi
+                if [ -z "${first_url}" ] ; then
+                    first_url=${url}
+                fi
+                repo_urls="${repo_urls} '${url}'"
+            done
+            if [ -n "${first_url}" ] ; then
+                echo "'deb' '${repo_string} ${first_url}' '${priority}'${repo_urls}" >> "${tmpfile_rep}"
             fi
         done
-        echo "${dist_repos}" | sed -e "s/\([0-9]*\) \(http:.*\|https:.*\)[\/]\? \(.*\/.*\) \(.*\)/${repo_string} \2\/dists\/\3\/binary-\4' '\1' '\2\/dists\/\3\/binary-\4'/" >> "${tmpfile_rep}"
-        echo "${nondist_repos}" | sed -e "s/\([0-9]*\) \(http:.*\|https:.*\)[\/]\? \(.*\/\?.*\) Packages/${repo_string} \2\/\3' '\1' '\2\/\3'/" >> "${tmpfile_rep}"
     fi
 
     # SUSE
@@ -721,10 +778,40 @@ reboot_required() {
         return
     fi
 
+    # RHEL/Fedora/SUSE: ask the package manager. needs-restarting also
+    # exits 1 on errors (e.g. plugin missing), so require its message too
+    local output
+    local rc=-1
+    if check_command_exists dnf ; then
+        output=$(dnf -C needs-restarting -r 2>/dev/null)
+        rc=$?
+    elif check_command_exists needs-restarting ; then
+        output=$(needs-restarting -r 2>/dev/null)
+        rc=$?
+    fi
+    if [ ${rc} -eq 0 ] ; then
+        reboot=False
+        return
+    elif [ ${rc} -eq 1 ] && echo "${output}" | grep -q 'Reboot is required' ; then
+        reboot=True
+        return
+    fi
+    if check_command_exists zypper ; then
+        zypper -q needs-rebooting >/dev/null 2>&1
+        rc=$?
+        if [ ${rc} -eq 102 ] ; then
+            reboot=True
+            return
+        elif [ ${rc} -eq 0 ] ; then
+            reboot=False
+            return
+        fi
+    fi
+
     # Compare running vs installed kernel via /boot/vmlinuz symlink
     if [ -e /proc/sys/kernel/osrelease ] && [ -L /boot/vmlinuz ] ; then
         running_kernel=$(cat /proc/sys/kernel/osrelease)
-        installed_kernel=$(readlink /boot/vmlinuz | sed -e 's/^vmlinuz-//')
+        installed_kernel=$(basename "$(readlink /boot/vmlinuz)" | sed -e 's/^vmlinuz-//')
         if [ "${running_kernel}" != "${installed_kernel}" ] ; then
             reboot=True
             return
@@ -748,7 +835,8 @@ build_packages_json() {
         local parts=()
         while IFS= read -r part ; do
             parts+=("${part}")
-        done < <(echo "${line}" | grep -oP "'[^']*'" | tr -d "'")
+        # packages are stored with + as %2b for protocol 1
+        done < <(echo "${line//%2b/+}" | grep -oP "'[^']*'" | tr -d "'")
 
         local name="${parts[0]:-}"
         local epoch="${parts[1]:-}"

@@ -21,7 +21,7 @@ jobs:
       is_prerelease: ${{ steps.set-vars.outputs.is_prerelease }}
       target_branch: ${{ steps.set-vars.outputs.target_branch }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: set-vars
@@ -60,12 +60,12 @@ jobs:
     outputs:
       upload_url: ${{ steps.create_release.outputs.upload_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Create release
         id: create_release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.setup.outputs.version }}
           name: Release v${{ needs.setup.outputs.version }}
@@ -80,7 +80,7 @@ jobs:
     if: needs.setup.outputs.is_prerelease == 'false'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ needs.setup.outputs.target_branch }}
@@ -134,7 +134,7 @@ jobs:
         run: |
           rm /bin/sh
           ln -sf /bin/bash /bin/sh
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           # For stable releases, use target branch (has updated changelog); for pre-releases, use the tag
@@ -171,7 +171,7 @@ jobs:
           git tag v${VERSION}
           gbp buildpackage --git-upstream-tree=v${VERSION} -uc -us
       - name: Upload deb assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.setup.outputs.version }}
           files: |
@@ -192,7 +192,7 @@ jobs:
         run: |
           dnf -y install epel-release
           dnf -y install rpm-build python3 python3-setuptools git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ needs.setup.outputs.is_prerelease == 'false' && needs.setup.outputs.target_branch || github.ref }}
@@ -208,7 +208,7 @@ jobs:
           python3 setup.py bdist_rpm --python=/usr/bin/python3
           rpmbuild -bb patchman-client.spec
       - name: Upload rpm assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.setup.outputs.version }}
           files: |
@@ -223,9 +223,9 @@ jobs:
     if: needs.setup.outputs.is_prerelease == 'false'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Set version
