@@ -16,10 +16,14 @@
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from arch.models import PackageArchitecture
+from arch.models import MachineArchitecture, PackageArchitecture
+from domains.models import Domain
+from hosts.models import Host
+from operatingsystems.models import OSRelease, OSVariant
 from packages.models import Package, PackageName, PackageUpdate
 
 
@@ -69,6 +73,37 @@ class PackageAPITests(APITestCase):
     def test_filter_packages_by_version(self):
         """Test filtering packages by version."""
         response = self.client.get('/api/package/', {'version': '1.18.0'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['results']), 1)
+
+    def test_filter_packages_by_host(self):
+        """Test filtering packages by host id."""
+        os_release = OSRelease.objects.create(name='Debian 13', codename='trixie')
+        host = Host.objects.create(
+            hostname='testhost.example.com',
+            ipaddress='192.168.1.100',
+            osvariant=OSVariant.objects.create(name='Debian 13.8', osrelease=os_release),
+            kernel='6.12.121+deb13-amd64',
+            arch=MachineArchitecture.objects.create(name='x86_64'),
+            domain=Domain.objects.create(name='example.com'),
+            lastreport=timezone.now(),
+        )
+        Package.objects.create(
+            name=PackageName.objects.create(name='curl'),
+            epoch='',
+            version='8.14.1',
+            release='2+deb13u7',
+            arch=self.arch,
+            packagetype='D',
+        )
+
+        response = self.client.get('/api/package/', {'host_id': host.id})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['results']), 0)
+
+        host.packages.add(self.package)
+
+        response = self.client.get('/api/package/', {'host_id': host.id})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data['results']), 1)
 
