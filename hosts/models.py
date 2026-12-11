@@ -157,10 +157,10 @@ class Host(models.Model):
 
     def get_host_repo_packages(self):
         if self.host_repos_only:
-            hostrepos_q = Q(mirror__repo__in=self.repos.all(),
+            hostrepos_q = Q(mirror__repo__hostrepo__host=self,
+                            mirror__repo__hostrepo__enabled=True,
                             mirror__enabled=True,
-                            mirror__repo__enabled=True,
-                            mirror__repo__hostrepo__enabled=True)
+                            mirror__repo__enabled=True)
         else:
             hostrepos_q = \
                 Q(mirror__repo__osrelease__osvariant__host=self,
