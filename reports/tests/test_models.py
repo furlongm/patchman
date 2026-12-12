@@ -337,9 +337,28 @@ class ReportParseMethodTests(TestCase):
         self.assertEqual(report.arch, 'x86_64')
         self.assertEqual(report.kernel, '5.15.0')
         self.assertEqual(report.os, 'Ubuntu 22.04')
-        self.assertEqual(report.protocol, '2')
+        self.assertEqual(report.protocol, '1')
         self.assertEqual(report.report_ip, '192.168.1.100')
         self.assertEqual(report.useragent, 'patchman-client/1.0')
+
+    def test_parse_ignores_client_protocol(self):
+        """Old clients send protocol=2 from a shared config with text data,
+        which must not be processed as JSON (#901)."""
+        report = Report()
+        data = {
+            'host': 'old.example.com',
+            'protocol': '2',
+            'packages': "'bash' '' '5.1' '1' 'x86_64' 'rpm'",
+        }
+        meta = {
+            'REMOTE_ADDR': '192.168.1.100',
+            'HTTP_USER_AGENT': 'curl/7.29.0',
+        }
+        report.parse(data, meta)
+
+        self.assertEqual(report.protocol, '1')
+        self.assertEqual(report.packages_parsed, [])
+        self.assertTrue(report.has_packages)
 
     def test_parse_extracts_domain_from_fqdn(self):
         """Test parse() extracts domain from FQDN."""

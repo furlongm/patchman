@@ -159,7 +159,6 @@ class Report(models.Model):
                  'host',
                  'os',
                  'kernel',
-                 'protocol',
                  'packages',
                  'tags',
                  'sec_updates',
@@ -177,6 +176,11 @@ class Report(models.Model):
                 setattr(self, attr, value)
             else:
                 setattr(self, attr, '')
+
+        # Form uploads are always protocol 1; protocol 2 reports arrive as
+        # JSON via the API. Old clients send protocol= from a config that
+        # may say 2, which would make processing try to decode text as JSON.
+        self.protocol = '1'
 
         if self.host:
             self.host = self.host.lower()
