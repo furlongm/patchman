@@ -377,7 +377,9 @@ def process_module(m_name, m_stream, m_version, m_context, m_arch, repo_id, pack
     try:
         repo = Repository.objects.get(repo_id=repo_id)
     except Repository.DoesNotExist:
-        repo = None
+        # Module.repo is required, so a module from an unknown repo can't be stored
+        warning_message(text=f'Skipping module {m_name}:{m_stream}, repo not found: {repo_id}')
+        return
 
     packages = set()
     for pkg_str in package_strings:

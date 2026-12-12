@@ -849,3 +849,31 @@ class GetOSTests(TestCase):
         osvariant = get_os('Rocky Linux 10', self.arch)
         self.assertEqual(osvariant.name, 'Rocky Linux 10')
         self.assertEqual(osvariant.osrelease.name, 'Rocky Linux 10')
+
+
+class ProcessModuleTests(TestCase):
+    """Tests for module processing."""
+
+    def test_module_from_unknown_repo_is_skipped(self):
+        """Module.repo is required, so a module whose repo is not known must
+        be skipped rather than crash report processing."""
+        from modules.models import Module
+        from reports.utils import process_module_json
+        module = process_module_json({
+            'name': 'mysql', 'stream': '8.4', 'version': '1', 'context': 'c',
+            'arch': 'x86_64', 'repo': 'cpe-yum', 'packages': [],
+        })
+        self.assertIsNone(module)
+        self.assertEqual(Module.objects.count(), 0)
+
+    def test_module_from_known_repo_is_stored(self):
+        from reports.utils import process_module_json
+        arch = MachineArchitecture.objects.create(name='x86_64')
+        repo = Repository.objects.create(
+            name='appstream', arch=arch, repotype=Repository.RPM, repo_id='cpe-yum:ol9_appstream',
+        )
+        module = process_module_json({
+            'name': 'mysql', 'stream': '8.4', 'version': '1', 'context': 'c',
+            'arch': 'x86_64', 'repo': 'cpe-yum:ol9_appstream', 'packages': [],
+        })
+        self.assertEqual(module.repo, repo)
