@@ -69,3 +69,17 @@ class ProcessReportsCLITests(TestCase):
 
     def test_report_id_forces_only_that_report(self):
         self.assertEqual(self._processed(report_id=self.a_old.id), [(self.a_old, True)])
+
+    def test_failing_report_does_not_stop_later_reports(self):
+        calls = []
+
+        def process(report, **kwargs):
+            calls.append(report)
+            if report == self.b_old:
+                raise ValueError('Expecting value: line 1 column 1 (char 0)')
+
+        with mock.patch.object(Report, 'process', autospec=True, side_effect=process), \
+                mock.patch.object(self.cli, 'error_message') as error:
+            self.cli.process_reports()
+        self.assertEqual(calls, [self.b_old, self.b_new])
+        self.assertIn(f'report {self.b_old.id}', error.call_args.kwargs['text'])
