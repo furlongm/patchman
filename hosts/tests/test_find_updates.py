@@ -263,6 +263,50 @@ class HostFindUpdatesTests(TestCase):
         self.host.find_updates()
         self.assertEqual(self.host.updates.count(), 0)
 
+    def _add_host(self, n):
+        return Host.objects.create(
+            hostname=f'other{n}.example.com',
+            ipaddress=f'192.168.1.{n}',
+            arch=self.machine_arch,
+            osvariant=self.osvariant,
+            domain=self.domain,
+            lastreport=timezone.now(),
+        )
+
+    def test_host_repo_packages_not_multiplied_by_other_hosts(self):
+        """Other hosts using the same repo must not add rows to the query."""
+        pkg = Package.objects.create(
+            name=PackageName.objects.create(name='bash'),
+            arch=self.pkg_arch,
+            epoch='0',
+            version='5.1.8',
+            release='9.el9',
+            packagetype=Package.RPM,
+        )
+        MirrorPackage.objects.create(mirror=self.mirror, package=pkg)
+        for n in range(3):
+            HostRepo.objects.create(host=self._add_host(n), repo=self.repo)
+
+        qs = self.host.get_host_repo_packages()
+        qs.query.distinct = False
+        self.assertEqual(qs.count(), 1)
+
+    def test_host_repo_packages_respects_own_disabled_hostrepo(self):
+        """A repo disabled on this host is excluded even if enabled elsewhere."""
+        pkg = Package.objects.create(
+            name=PackageName.objects.create(name='bash'),
+            arch=self.pkg_arch,
+            epoch='0',
+            version='5.1.8',
+            release='9.el9',
+            packagetype=Package.RPM,
+        )
+        MirrorPackage.objects.create(mirror=self.mirror, package=pkg)
+        HostRepo.objects.filter(host=self.host).update(enabled=False)
+        HostRepo.objects.create(host=self._add_host(1), repo=self.repo)
+
+        self.assertFalse(self.host.get_host_repo_packages().exists())
+
 
 @override_settings(
     CELERY_TASK_ALWAYS_EAGER=True,

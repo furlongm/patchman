@@ -626,7 +626,8 @@ get_repos() {
         apt-cache policy | grep -v Translation | grep -E "^ *-?[0-9]{1,5} +(mirror\+file:|https?:)" | \
         while IFS=${FULL_IFS} read -r priority base_url dist apt_arch _ ; do
             # apt never installs from repos pinned below 0
-            if [ -z "${apt_arch}" ] || [[ ${priority} == -* ]] ; then
+            # Root-level flat repos have "Packages" in place of the suite and no architecture.
+            if [[ ${priority} == -* || ( -z ${apt_arch} && ${dist} != Packages ) ]] ; then
                 continue
             fi
             if [[ ${base_url} == mirror+file:* ]] ; then
@@ -645,7 +646,7 @@ get_repos() {
                 url=$(echo "${url}" | sed -e 's#/*$##')
                 if [ "${apt_arch}" == "Packages" ] ; then
                     url="${url}/${dist}"
-                else
+                elif [ -n "${apt_arch}" ] ; then
                     url="${url}/dists/${dist}/binary-${apt_arch}"
                 fi
                 if [ -z "${first_url}" ] ; then

@@ -1,3 +1,22 @@
+patchman (4.0.25-1) stable; urgency=medium
+
+  [ tigattack ]
+  * Fix reporting of root-level flat APT repositories
+
+  [ Marcus Furlong ]
+  * escape and properly encode filter bar query strings
+  * only join this host's repos when finding repo packages
+  * allow forced reprocessing of processed reports
+  * never process older reports unless explicitly forced
+  * add -P option to process a specific report
+  * improve reboot required detection
+  * auto-commit to update version skip-checks: true
+
+  [ Matthew Howle ]
+  * add host filter to package API
+
+ -- Marcus Furlong <furlongm@gmail.com>  Fri, 11 Dec 2026 04:06:53 +0000
+
 patchman (4.0.24-1) stable; urgency=medium
 
   * use actions/checkout v7

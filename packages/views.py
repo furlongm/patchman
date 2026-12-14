@@ -18,6 +18,7 @@
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, render
+from django_filters import rest_framework as filters
 from django_tables2 import RequestConfig
 from rest_framework import viewsets
 
@@ -241,20 +242,28 @@ class PackageNameViewSet(viewsets.ModelViewSet):
     filterset_fields = ['name']
 
 
+class PackageFilter(filters.FilterSet):
+    host_id = filters.NumberFilter(field_name='host', lookup_expr='exact', label='Host ID')
+
+    class Meta:
+        model = Package
+        fields = [
+            'name',
+            'epoch',
+            'version',
+            'release',
+            'arch',
+            'packagetype'
+        ]
+
+
 class PackageViewSet(viewsets.ModelViewSet):
     """
     API endpoint that allows packages to be viewed or edited.
     """
     queryset = Package.objects.select_related('name', 'arch').all()
     serializer_class = PackageSerializer
-    filterset_fields = [
-        'name',
-        'epoch',
-        'version',
-        'release',
-        'arch',
-        'packagetype'
-    ]
+    filterset_class = PackageFilter
 
 
 class PackageUpdateViewSet(viewsets.ModelViewSet):
