@@ -48,7 +48,7 @@ from repos.models import Repository
 from repos.utils import clean_repos
 from security.utils import update_cves, update_cwes
 from util import get_setting_of_type
-from util.logging import info_message, set_quiet_mode
+from util.logging import error_message, info_message, set_quiet_mode
 
 
 def get_host(host=None, action='Performing action'):
@@ -294,6 +294,7 @@ def process_reports(host=None, force=False, report_id=None):
         The --force option reprocesses the latest report for each host, so
         that older reports are never re-applied
         Specify report_id to process only that report, forced
+        A report that fails is logged and left as it is, the rest still run
     """
     reports = Report.objects.all()
     if report_id:
@@ -315,7 +316,10 @@ def process_reports(host=None, force=False, report_id=None):
     info_message(text=text)
 
     for report in reports.order_by('created', 'id').iterator():
-        report.process(find_updates=False, force=force)
+        try:
+            report.process(find_updates=False, force=force)
+        except Exception as e:
+            error_message(text=f'Error processing report {report.id} ({report.host}): {e}')
 
 
 def dbcheck(remove_duplicates=False):

@@ -69,3 +69,19 @@ class ProcessReportsCLITests(TestCase):
 
     def test_report_id_forces_only_that_report(self):
         self.assertEqual(self._processed(report_id=self.a_old.id), [(self.a_old, True)])
+
+    def test_malformed_report_does_not_stop_later_reports(self):
+        """A report that cannot be processed stays pending and the next one still runs."""
+        details = {
+            'protocol': '2', 'arch': 'x86_64', 'os': 'Rocky Linux 9.3', 'kernel': '5.14.0', 'report_ip': '192.0.2.1',
+        }
+        malformed = Report.objects.create(host='old-client.example.com', packages="'bash 5.1.8 x86_64'", **details)
+        valid = Report.objects.create(host='new-client.example.com', packages='[]', **details)
+        with mock.patch.object(self.cli, 'error_message') as error_message:
+            self.cli.process_reports()
+        malformed.refresh_from_db()
+        valid.refresh_from_db()
+        self.assertFalse(malformed.processed)
+        self.assertTrue(valid.processed)
+        error_message.assert_called_once()
+        self.assertIn(f'report {malformed.id} (old-client.example.com)', error_message.call_args.kwargs['text'])
