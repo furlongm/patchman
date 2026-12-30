@@ -87,6 +87,10 @@ def update_mirror_packages(mirror, packages):
         except Package.MultipleObjectsReturned:
             error_message(text=f'Duplicate Package found in {mirror}: {strpackage}')
 
+    # changes made through MirrorPackage don't send m2m_changed, so update the cached count here
+    mirror.packages_count = mirror.packages.count()
+    mirror.save(update_fields=['packages_count'])
+
 
 def find_mirror_url(stored_mirror_url, formats):
     """ Find the actual URL of the mirror by trying predefined paths

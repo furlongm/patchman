@@ -17,8 +17,9 @@
 from django.test import TestCase, override_settings
 
 from arch.models import MachineArchitecture, PackageArchitecture
-from packages.models import Package, PackageName
+from packages.models import Package, PackageName, PackageString
 from repos.models import Mirror, MirrorPackage, Repository
+from repos.utils import update_mirror_packages
 
 
 @override_settings(
@@ -94,6 +95,44 @@ class MirrorPackageTests(TestCase):
         mp, created = MirrorPackage.objects.get_or_create(mirror=self.mirror, package=pkg)
         self.assertFalse(created)
         self.assertEqual(self.mirror.packages.count(), 1)
+
+    def _package_string(self, name):
+        return PackageString(
+            name=name,
+            epoch='',
+            version='1.0',
+            release='1.el9',
+            arch='x86_64',
+            packagetype=Package.RPM,
+            category=None,
+        )
+
+    def test_update_mirror_packages_updates_cached_count(self):
+        """Test that packages_count follows added and removed packages."""
+        httpd = self._package_string('httpd')
+        nginx = self._package_string('nginx')
+        curl = self._package_string('curl')
+
+        update_mirror_packages(self.mirror, {httpd, nginx, curl})
+        self.mirror.refresh_from_db()
+        self.assertEqual(self.mirror.packages.count(), 3)
+        self.assertEqual(self.mirror.packages_count, 3)
+
+        update_mirror_packages(self.mirror, {httpd})
+        self.mirror.refresh_from_db()
+        self.assertEqual(self.mirror.packages.count(), 1)
+        self.assertEqual(self.mirror.packages_count, 1)
+
+    def test_update_mirror_packages_corrects_stale_count(self):
+        """Test that a wrong packages_count is corrected when no package changes."""
+        httpd = self._package_string('httpd')
+        update_mirror_packages(self.mirror, {httpd})
+        Mirror.objects.filter(id=self.mirror.id).update(packages_count=19)
+        self.mirror.refresh_from_db()
+
+        update_mirror_packages(self.mirror, {httpd})
+        self.mirror.refresh_from_db()
+        self.assertEqual(self.mirror.packages_count, 1)
 
 
 @override_settings(
